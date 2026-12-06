@@ -1,0 +1,128 @@
+(function () {
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const startBtn = document.getElementById('start-btn');
+  const filterBtns = document.querySelectorAll('.filter-btn');
+  const screenshotBtn = document.getElementById('screenshot-btn');
+  const ageSlider = document.getElementById('age-slider');
+  const ageLabel = document.getElementById('age-label');
+  const ageControl = document.getElementById('age-control');
+  const statusEl = document.getElementById('status');
+
+  let currentFilter = 'neon';
+  let ageOffset = 0;
+  let stream = null;
+  let faceLandmarker = null;
+  let running = false;
+  let lastTime = 0;
+
+  const filterMap = {
+    neon: Filters.neonWireframe,
+    emotion: Filters.emotionHeatmap,
+    glitch: Filters.faceGlitch,
+    geometric: Filters.geometricMask,
+    age: (c, cx, lm, v) => Filters.ageWarp(c, cx, lm, v, ageOffset),
+    swap: Filters.faceSwap
+  };
+
+  filterBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      filterBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.filter;
+      ageControl.classList.toggle('visible', currentFilter === 'age');
+    });
+  });
+
+  if (ageSlider) {
+    ageSlider.addEventListener('input', () => {
+      ageOffset = parseInt(ageSlider.value);
+      ageLabel.textContent = (ageOffset >= 0 ? '+' : '') + ageOffset + ' years';
+    });
+  }
+
+  screenshotBtn.addEventListener('click', () => {
+    let link = document.createElement('a');
+    link.download = `face-filter-${currentFilter}-${Date.now()}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+
+  startBtn.addEventListener('click', async () => {
+    if (stream) {
+      stopCamera();
+      return;
+    }
+    startBtn.disabled = true;
+    statusEl.textContent = 'Loading face detection model...';
+
+    try {
+      await initFaceMesh();
+      statusEl.textContent = 'Starting camera...';
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+      });
+      video.srcObject = stream;
+      await video.play();
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      startBtn.textContent = 'Stop Camera';
+      startBtn.disabled = false;
+      statusEl.textContent = '';
+      running = true;
+      requestAnimationFrame(detectLoop);
+    } catch (e) {
+      statusEl.textContent = 'Camera access denied or not available';
+      startBtn.disabled = false;
+    }
+  });
+
+  function stopCamera() {
+    running = false;
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+    video.srcObject = null;
+    startBtn.textContent = 'Start Camera';
+    ctx.fillStyle = '#0c0e14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  async function initFaceMesh() {
+    if (faceLandmarker) return;
+    const vision = await self.FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+    );
+    faceLandmarker = await self.FaceLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+        delegate: 'GPU'
+      },
+      runningMode: 'VIDEO',
+      numFaces: 2,
+      outputFaceBlendshapes: false,
+      outputFacialTransformationMatrixes: false
+    });
+  }
+
+  function detectLoop(timestamp) {
+    if (!running) return;
+    if (timestamp - lastTime < 30) {
+      requestAnimationFrame(detectLoop);
+      return;
+    }
+    lastTime = timestamp;
+
+    let results = faceLandmarker.detectForVideo(video, timestamp);
+    let landmarks = results.faceLandmarks || [];
+
+    let filterFn = filterMap[currentFilter];
+    if (filterFn) {
+      filterFn(canvas, ctx, landmarks, video);
+    }
+
+    requestAnimationFrame(detectLoop);
+  }
+})();

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Face Filters</title>
+  <meta name="description" content="Real-time AR face filters using MediaPipe Face Mesh — 468 landmarks, 6 filter modes, all in-browser.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Face Filters</h1>
+  <p class="subtitle">Real-time AR face effects — 468 landmark face mesh, entirely in-browser</p>
+
+  <div id="status"></div>
+
+  <video id="video" playsinline></video>
+  <canvas id="canvas" width="640" height="480"></canvas>
+
+  <div class="controls">
+    <button class="filter-btn active" data-filter="neon">Neon Wireframe</button>
+    <button class="filter-btn" data-filter="emotion">Emotion Heatmap</button>
+    <button class="filter-btn" data-filter="glitch">Face Glitch</button>
+    <button class="filter-btn" data-filter="geometric">Geometric Mask</button>
+    <button class="filter-btn" data-filter="age">Age Warp</button>
+    <button class="filter-btn" data-filter="swap">Face Swap</button>
+  </div>
+
+  <div id="age-control">
+    <span style="color: var(--muted); font-size: 0.85rem;">-20</span>
+    <input type="range" id="age-slider" min="-20" max="40" value="0" step="1">
+    <span style="color: var(--muted); font-size: 0.85rem;">+40</span>
+    <span id="age-label">+0 years</span>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn-primary" id="start-btn">Start Camera</button>
+    <button class="btn btn-secondary" id="screenshot-btn">Screenshot</button>
+  </div>
+
+  <footer>
+    <a href="https://github.com/Noontech-ops/face-filters">face-filters</a> — AR face mesh in the browser
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs" type="module" crossorigin></script>
+  <script>
+    // Expose MediaPipe classes globally for non-module scripts
+    import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs').then(vision => {
+      self.FilesetResolver = vision.FilesetResolver;
+      self.FaceLandmarker = vision.FaceLandmarker;
+      document.getElementById('start-btn').disabled = false;
+    });
+  </script>
+  <script src="emotions.js"></script>
+  <script src="filters.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
