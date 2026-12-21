@@ -64,7 +64,7 @@
     statusEl.textContent = 'Loading face detection model...';
 
     try {
-      await initFaceMesh();
+      await initFaceMesh('VIDEO');
       statusEl.textContent = 'Starting camera...';
       stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
@@ -84,21 +84,24 @@
     }
   });
 
-  uploadBtn.addEventListener('click', () => uploadInput.click());
+  uploadBtn.addEventListener('click', () => {
+    uploadInput.value = '';
+    uploadInput.click();
+  });
   uploadInput.addEventListener('change', async () => {
     const file = uploadInput.files[0];
     if (!file) return;
     statusEl.textContent = 'Loading face detection model...';
     try {
-      await initFaceMesh();
-      if (faceLandmarker.setOptions) {
-        await faceLandmarker.setOptions({ runningMode: 'IMAGE' });
-      }
+      await initFaceMesh('IMAGE');
     } catch (e) {
       statusEl.textContent = 'Could not load face model';
       return;
     }
     const img = new Image();
+    img.onerror = () => {
+      statusEl.textContent = 'Could not load image — try a different file';
+    };
     img.onload = () => {
       if (stream) stopCamera();
       const w = Math.min(img.width, 640);
@@ -146,21 +149,28 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
 
-  async function initFaceMesh() {
-    if (faceLandmarker) return;
-    const vision = await self.FilesetResolver.forVisionTasks(
-      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
-    );
-    faceLandmarker = await self.FaceLandmarker.createFromOptions(vision, {
-      baseOptions: {
-        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-        delegate: 'GPU'
-      },
-      runningMode: 'VIDEO',
-      numFaces: 2,
-      outputFaceBlendshapes: false,
-      outputFacialTransformationMatrixes: false
-    });
+  let currentRunningMode = null;
+
+  async function initFaceMesh(mode) {
+    if (!faceLandmarker) {
+      const vision = await self.FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+      );
+      faceLandmarker = await self.FaceLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+          delegate: 'GPU'
+        },
+        runningMode: mode,
+        numFaces: 2,
+        outputFaceBlendshapes: false,
+        outputFacialTransformationMatrixes: false
+      });
+      currentRunningMode = mode;
+    } else if (mode && mode !== currentRunningMode && faceLandmarker.setOptions) {
+      await faceLandmarker.setOptions({ runningMode: mode });
+      currentRunningMode = mode;
+    }
   }
 
   function detectLoop(timestamp) {
