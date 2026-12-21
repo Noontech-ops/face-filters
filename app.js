@@ -5,6 +5,8 @@
   const startBtn = document.getElementById('start-btn');
   const filterBtns = document.querySelectorAll('.filter-btn');
   const screenshotBtn = document.getElementById('screenshot-btn');
+  const uploadInput = document.getElementById('upload-input');
+  const uploadBtn = document.getElementById('upload-btn');
   const ageSlider = document.getElementById('age-slider');
   const ageLabel = document.getElementById('age-label');
   const ageControl = document.getElementById('age-control');
@@ -16,6 +18,8 @@
   let faceLandmarker = null;
   let running = false;
   let lastTime = 0;
+  let staticImage = null;
+  let staticLandmarks = null;
 
   const filterMap = {
     neon: Filters.neonWireframe,
@@ -32,6 +36,7 @@
       btn.classList.add('active');
       currentFilter = btn.dataset.filter;
       ageControl.classList.toggle('visible', currentFilter === 'age');
+      if (staticImage && staticLandmarks) renderStaticFilter();
     });
   });
 
@@ -39,6 +44,7 @@
     ageSlider.addEventListener('input', () => {
       ageOffset = parseInt(ageSlider.value);
       ageLabel.textContent = (ageOffset >= 0 ? '+' : '') + ageOffset + ' years';
+      if (staticImage && staticLandmarks) renderStaticFilter();
     });
   }
 
@@ -73,10 +79,60 @@
       running = true;
       requestAnimationFrame(detectLoop);
     } catch (e) {
-      statusEl.textContent = 'Camera access denied or not available';
+      statusEl.textContent = 'Camera not available — try uploading a photo instead';
       startBtn.disabled = false;
     }
   });
+
+  uploadBtn.addEventListener('click', () => uploadInput.click());
+  uploadInput.addEventListener('change', async () => {
+    const file = uploadInput.files[0];
+    if (!file) return;
+    statusEl.textContent = 'Loading face detection model...';
+    try {
+      await initFaceMesh();
+      if (faceLandmarker.setOptions) {
+        await faceLandmarker.setOptions({ runningMode: 'IMAGE' });
+      }
+    } catch (e) {
+      statusEl.textContent = 'Could not load face model';
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      if (stream) stopCamera();
+      const w = Math.min(img.width, 640);
+      const scale = w / img.width;
+      const h = Math.round(img.height * scale);
+      canvas.width = w;
+      canvas.height = h;
+      ctx.drawImage(img, 0, 0, w, h);
+      staticImage = img;
+      try {
+        const results = faceLandmarker.detect(canvas);
+        staticLandmarks = results.faceLandmarks || [];
+      } catch (e) {
+        staticLandmarks = [];
+      }
+      if (staticLandmarks.length === 0) {
+        statusEl.textContent = 'No face detected — try another photo';
+        return;
+      }
+      statusEl.textContent = '';
+      renderStaticFilter();
+    };
+    img.src = URL.createObjectURL(file);
+  });
+
+  function renderStaticFilter() {
+    if (!staticImage || !staticLandmarks) return;
+    const w = canvas.width, h = canvas.height;
+    ctx.drawImage(staticImage, 0, 0, w, h);
+    const filterFn = filterMap[currentFilter];
+    if (filterFn) {
+      filterFn(canvas, ctx, staticLandmarks, canvas);
+    }
+  }
 
   function stopCamera() {
     running = false;
